@@ -1,0 +1,31 @@
+账号随行 — Mac 版 v0.2.4
+
+选择版本：Apple 芯片（M 系列）用 arm64；Intel Mac 用 x64。
+系统要求：macOS 12 或更高版本；需要已安装官方 Codex / 新版 ChatGPT 桌面客户端。
+完整解压后，先双击“首次准备.command”，为包内这一个应用做本机签名。
+脚本只处理同目录的 Codex Account Travel.app，不读取账号凭据，不改变全局安全设置。
+随后将 Codex Account Travel.app 放入“应用程序”，打开应用。
+若脚本无法双击，可在终端输入 bash 和一个空格，把“首次准备.command”拖入终端后回车。
+
+账号切换、备注、搜索、8 位及以上迁移密码，与 Windows 版相同。
+可直接导入 Windows 版导出的 .codexbag 或上游 .codexauth 文件。
+不要把 Windows 的本机 DPAPI 账号库文件夹复制到 Mac；使用密码加密的迁移包。
+Mac 本机账号凭据由 Electron safeStorage / macOS Keychain 加密保存。
+本机账号库位于 ~/Library/Application Support/codex-account-travel。
+首次保存或导入时，系统可能询问钥匙串访问权限，请核对应用名称。
+
+浏览器：可选择已登录的 Chrome / Edge 配置。Safari 等其他浏览器通过默认浏览器授权。
+切换前保存工作，工具会关闭并重新打开官方客户端。
+CLI 正在运行时可能拒绝切换；先结束对应 CLI 任务。
+
+此包没有 Apple Developer ID 签名或公证。首次打开可能被 macOS 拦截。
+请先完成包内的本机准备；如果仍被拦截，可通过系统设置“隐私与安全性”中针对本应用的“仍要打开”允许运行。
+不要关闭系统的全局安全检查。若出现“应用已损坏”等提示，请保留完整提示，以便检查架构、权限和签名。
+
+已完成：跨平台路径检查、模拟凭据迁移测试、账号界面回归、打包结构检查。
+当前构建主机为 Windows；Mac 真机启动、钥匙串、OAuth、真实切号和订阅请求未验收。
+会话失效、刷新凭据撤销或官方要求验证时仍需重新授权。
+
+来源：GboyCode/CodexAuth，MIT。定制改动及许可见 NOTICE-TRAVEL.txt 和 LICENSE。
+
+0.2.4：同步账号列表优先加载、版本显示、切号确认弹窗和固定底部进度提示。Windows 的独立启动任务只用于 Windows，Mac 使用原生启动流程。Windows 本机真实切换已由用户确认成功；Mac 真机仍待验收。

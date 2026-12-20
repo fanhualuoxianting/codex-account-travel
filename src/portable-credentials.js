@@ -5,8 +5,8 @@ const MAX_BUNDLE_BYTES = 1024 * 1024;
 const AAD = Buffer.from("CodexAuth portable credentials v1");
 
 function validatePassword(password) {
-  if (typeof password !== "string" || password.length < 10 || password.length > 1024) {
-    throw new Error("迁移密码须为 10～1024 个字符。");
+  if (typeof password !== "string" || password.length < 8 || password.length > 1024) {
+    throw new Error("迁移密码须为 8～1024 个字符。");
   }
 }
 

@@ -1,0 +1,12 @@
+账号随行 / Codex Account Travel
+Local derivative prepared for the user's account switching and computer migration workflow.
+
+Based on CodexAuth Switch, https://github.com/GboyCode/CodexAuth
+Upstream revision: d149fa4df95f3252c278bc6bbeec20f80fd11102
+Upstream license: MIT. See LICENSE for the original copyright and permission notice.
+
+Local changes: simplified Chinese account UI, named browser profile selection for official OAuth,
+selected-account encrypted multi-account migration bundles, separate application storage,
+manual switching only, no startup edits of the real Codex config, no automatic quota/reset workflows.
+
+This is an unofficial helper. It does not modify the installed OpenAI desktop application.

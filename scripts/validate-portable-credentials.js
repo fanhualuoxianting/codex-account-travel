@@ -27,7 +27,7 @@ async function main() {
   }
   await assert.rejects(decryptPortableCredentials(JSON.stringify({ ...JSON.parse(encrypted), version: 999 }), password), /版本/);
   await assert.rejects(decryptPortableCredentials("x".repeat(MAX_BUNDLE_BYTES + 1), password), /过大/);
-  await assert.rejects(encryptPortableCredentials(payload, "short"), /10/);
+  await assert.rejects(encryptPortableCredentials(payload, "short"), /8/);
 
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "codexauth-portable-test-"));
   try {
@@ -40,7 +40,7 @@ async function main() {
       app: { requestSingleInstanceLock: () => false, quit() {}, on() {}, getPath: () => root },
       dialog: { showSaveDialog: async () => ({ canceled, filePath: selectedFile }),
         showOpenDialog: async (_window, options) => ({ canceled, filePaths: options.properties.includes("openDirectory") ? [exportParent] : selectedPaths ?? [selectedFile] }) },
-    } : realRequire(name), __dirname: path.dirname(filename), process: { ...process, env: { ...process.env, CODEX_HOME: home } },
+    } : realRequire(name), __dirname: path.dirname(filename), process: { ...process, env: { ...process.env, CODEX_HOME: home, CODEX_TRAVEL_STORE_ROOT: path.join(root, "store") } },
       Buffer, console, setTimeout, clearTimeout, setInterval, clearInterval });
     vm.runInContext(await fs.readFile(filename, "utf8"), sandbox);
     sandbox.showAppMessageBox = async (_parent, options) => {

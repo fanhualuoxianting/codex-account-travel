@@ -39,7 +39,7 @@ async function storage() {
             : { status: 200, data: { account_id: "shared-workspace", plan_type: "plus", rate_limit: { allowed: true,
               primary_window: { used_percent: 20, limit_window_seconds: 18000, reset_at: NOW / 1000 + 7200 } } } };
         } }) } : realRequire(name),
-      __dirname: path.dirname(filename), process: { ...process, env: { ...process.env, CODEX_HOME: home } },
+      __dirname: path.dirname(filename), process: { ...process, env: { ...process.env, CODEX_HOME: home, CODEX_TRAVEL_STORE_ROOT: path.join(root, "store") } },
       Buffer, console, setTimeout, clearTimeout, setInterval, clearInterval });
     vm.runInContext(await fs.readFile(filename, "utf8"), sandbox);
     sandbox.showAppMessageBox = async (_win, options) => { prompts.push(options); return { response: confirm }; };

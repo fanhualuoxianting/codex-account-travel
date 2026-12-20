@@ -1,8 +1,8 @@
 {
-  "name": "codexauth-switch",
-  "version": "0.1.74",
+  "name": "codex-account-travel",
+  "version": "0.2.4",
   "private": true,
-  "description": "Local Windows and macOS account switcher for Codex App.",
+  "description": "Local account switching and encrypted computer migration helper",
   "author": "GboyCode",
   "license": "MIT",
   "keywords": [

@@ -1,0 +1,28 @@
+{
+  "appId": "local.codex.account.travel",
+  "productName": "Codex Account Travel",
+  "directories": {
+    "output": "travel-release-0.2.4"
+  },
+  "files": [
+    "src/**/*",
+    "package.json",
+    "LICENSE",
+    "NOTICE-TRAVEL.txt",
+    "使用说明-账号随行.txt"
+  ],
+  "asar": true,
+  "win": {
+    "target": [
+      {
+        "target": "dir",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "signAndEditExecutable": false,
+    "icon": "src/ui/assets/codex-color.ico"
+  },
+  "fileAssociations": []
+}

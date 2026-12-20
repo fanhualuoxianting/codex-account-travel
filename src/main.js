@@ -56,6 +56,10 @@ const { observeOfficialQuota, estimateOfficialQuota, OFFICIAL_SOURCES } = requir
 const { readBrowserResetCredits } = require("./quota/browser-reset-cache");
 const { recoverAccountIndex } = require("./account-recovery");
 const { encryptPortableCredentials, decryptPortableCredentials, validatePassword, MAX_BUNDLE_BYTES } = require("./portable-credentials");
+const { encryptTravelBundle, decryptTravelFile } = require("./travel-bundle");
+const { listBrowserProfiles, openLoginInBrowser } = require("./login-browser");
+const { standaloneLaunchScript } = require("./windows-launch");
+let travelLoginBrowser = "default";
 const { createUpdateChecker } = require("./github-updates");
 const { createMessageDialogs } = require("./message-dialog");
 const { translate, normalizeLanguage } = require("./ui/i18n");
@@ -91,13 +95,23 @@ const {
   platformDisplayName,
 } = require("./platform-support");
 
-const APP_NAME = "CodexAuth Switch";
-const APP_ID = "local.codexauth.switch";
+const APP_NAME = "账号随行";
+const APP_ID = "local.codex.account.travel";
 const STARTUP_ARG = "--codexauth-startup";
-const STORE_DIR_NAME = "codex-auth-switcher";
+const travelSmoke = process.argv.includes("--travel-smoke");
+if (travelSmoke) {
+  if (!process.env.CODEX_TRAVEL_STORE_ROOT || !process.env.CODEX_HOME) throw new Error("隔离启动测试缺少独立目录。");
+  app.setPath("userData", path.join(path.resolve(process.env.CODEX_TRAVEL_STORE_ROOT), "electron-test"));
+}
+const STORE_DIR_NAME = "codex-account-travel";
 const STORE_VERSION = 1;
 const isWindows = process.platform === "win32";
 const isMac = process.platform === "darwin";
+// AppData is redirected for children of the MSIX ChatGPT app. A home-directory
+// store is the same physical location when launched from either Explorer or Codex.
+if (isWindows && !travelSmoke && typeof app.setPath === "function") {
+  app.setPath("userData", path.join(os.homedir(), ".codex-account-travel", "ui-cache"));
+}
 const WIDGET_WIDTH = 340;
 const WIDGET_MIN_WIDTH = 300;
 const WIDGET_MAX_WIDTH = 620;
@@ -174,11 +188,18 @@ const sessionParseCache = new Map();
 const quotaEventParseCache = new Map();
 const sqliteResponseEventCache = new Map();
 const reauthCheckTimers = new Map();
-const hasSingleInstanceLock = app.requestSingleInstanceLock();
+const needsIndependentLaunch = isWindows && app.isPackaged && !travelSmoke && !process.argv.includes("--independent-launch");
+const hasSingleInstanceLock = !needsIndependentLaunch && app.requestSingleInstanceLock();
 let startupReady = false;
 let pendingWindow = null;
 
-if (!hasSingleInstanceLock) {
+if (needsIndependentLaunch) {
+  app.whenReady().then(async () => {
+    try { await runPowerShell(standaloneLaunchScript(process.execPath)); }
+    catch { dialog.showErrorBox("独立启动失败", "无法创建当前用户的按需启动任务。没有切换任何账号。请检查 Windows 任务计划程序服务。"); }
+    finally { isQuitting = true; app.quit(); }
+  });
+} else if (!hasSingleInstanceLock) {
   app.quit();
 } else {
   app.on("second-instance", (_event, argv) => {
@@ -234,6 +255,8 @@ function logsDbShmPath() {
 }
 
 function storeRoot() {
+  if (process.env.CODEX_TRAVEL_STORE_ROOT) return path.resolve(process.env.CODEX_TRAVEL_STORE_ROOT);
+  if (isWindows) return path.join(os.homedir(), ".codex-account-travel");
   return path.join(app.getPath("appData"), STORE_DIR_NAME);
 }
 
@@ -1088,7 +1111,7 @@ function normalizePublicAccount(account, activeId, currentIdentityKey) {
   };
 }
 
-async function currentState() {
+async function currentState(options = {}) {
   await ensureStoreDirs();
   await waitForIndexMutations();
   const index = await readIndex();
@@ -1116,7 +1139,7 @@ async function currentState() {
 
   return {
     version: app.getVersion(),
-    diagnostics: await localDiagnostics(index, current),
+    diagnostics: options.lightweight ? { accountCount: index.accounts.length } : await localDiagnostics(index, current),
     platform: process.platform,
     platformName: platformDisplayName(),
     credentialProtection: credentialProtectionLabel(),
@@ -1261,7 +1284,8 @@ async function cleanupLoginSessions() { await cleanupLoginHomes(loginSessionsRoo
 
 function getAccountLogin() {
   if (!accountLogin) accountLogin = createAccountLogin({ root: loginSessionsRoot(),
-    importAccount: saveLoggedInAccount, openExternal: (url) => shell.openExternal(url),
+    importAccount: saveLoggedInAccount,
+    openExternal: (url) => openLoginInBrowser(url, travelLoginBrowser, (target) => shell.openExternal(target)),
     onChange: () => broadcastStateChanged(),
   });
   return accountLogin;
@@ -1402,6 +1426,39 @@ async function exportAllCredentials(password) {
   });
 }
 
+async function exportTravelCredentials(password, accountIds) {
+  validatePassword(password);
+  if (!Array.isArray(accountIds) || !accountIds.length || accountIds.length > 100 || accountIds.some(id => typeof id !== "string")) {
+    throw new Error("请选择 1～100 个账号。");
+  }
+  const ids = [...new Set(accountIds)];
+  const selected = await dialog.showSaveDialog(mainWindow, {
+    title: "导出所选账号迁移包",
+    defaultPath: `账号随行-${new Date().toISOString().slice(0, 10)}.codexbag`,
+    filters: [{ name: "账号随行加密迁移包", extensions: ["codexbag"] }],
+  });
+  if (selected.canceled || !selected.filePath) return { canceled: true };
+  return runAccountOperation(async () => {
+    const index = await readIndex();
+    let current = null;
+    try { current = await readCurrentAuth(); } catch (error) { if (error.code !== "ENOENT") throw error; }
+    const items = [];
+    for (const id of ids) {
+      const account = index.accounts.find(item => item.id === id);
+      if (!account) throw new Error("所选账号已改变，请刷新后重试。");
+      const key = identityKey(account.identity);
+      const content = current && identityKey(current.identity) === key ? current.content : await loadAccountAuth(id);
+      const auth = validateAuthJson(content);
+      if (identityKey(auth.identity) !== key) throw new Error("账号与凭据不匹配，未导出。");
+      items.push({ auth: content, displayName: safeAccountName(account.displayName, auth.identity).slice(0, 200) });
+    }
+    const encrypted = await encryptTravelBundle(items, password);
+    const filename = selected.filePath.toLowerCase().endsWith(".codexbag") ? selected.filePath : `${selected.filePath}.codexbag`;
+    await writeTextAtomic(filename, encrypted);
+    return { canceled: false, count: items.length };
+  });
+}
+
 const MAX_IMPORT_FILES = 100;
 let pendingCredentialImport = null;
 
@@ -1428,7 +1485,7 @@ async function selectPortableCredentials() {
   pendingCredentialImport = null;
   const selected = await dialog.showOpenDialog(mainWindow, {
     title: t("选择账号凭证（可多选）"), properties: ["openFile", "multiSelections"],
-    filters: [{ name: t("CodexAuth 加密凭证"), extensions: ["codexauth"] }],
+    filters: [{ name: "账号随行 / CodexAuth 加密凭证", extensions: ["codexbag", "codexauth"] }],
   });
   if (selected.canceled || !selected.filePaths?.length) return { canceled: true };
   const paths = [...new Set(selected.filePaths)];
@@ -1456,12 +1513,15 @@ async function importPortableCredentials(password, selectionId) {
     // Validate the entire batch before touching any saved account.
     for (const file of selection.files) {
       try {
-        const payload = await decryptPortableCredentials(file.encoded, password);
+        const payloads = await decryptTravelFile(file.encoded, password);
+        for (const payload of payloads) {
         const auth = { content: payload.auth, ...validateAuthJson(payload.auth) };
         const key = identityKey(auth.identity);
         const duplicate = imports.get(key);
         if (duplicate && duplicate.auth.content !== auth.content) throw new Error("同一账号包含不同凭证，请仅选择一份。");
         imports.set(key, { payload, auth, key });
+        if (imports.size > MAX_IMPORT_FILES) throw new Error("一次最多导入 100 个账号。");
+        }
       } catch (error) {
         throw new Error(`“${file.name}”：${error.message} 本批次未导入，请重试密码或重新选择同一密码的文件。`);
       }
@@ -1879,7 +1939,18 @@ async function startSessionsPolling() {
 
 async function switchAccount(accountId, options = {}) {
   const invalidated = autoRecovery?.invalidate();
-  return runAccountOperation(async () => { await invalidated; return switchAccountLocked(accountId, options); });
+  return runAccountOperation(async () => {
+    await invalidated;
+    await recordSwitchStage("requested", accountId);
+    try { return await switchAccountLocked(accountId, options); }
+    catch (error) { await recordSwitchStage("failed", accountId, error?.code || "SWITCH_FAILED"); throw error; }
+  });
+}
+
+async function recordSwitchStage(stage, accountId, code) {
+  const event = { at: new Date().toISOString(), stage, accountId };
+  if (typeof code === "string" && /^[A-Z0-9_]{1,50}$/.test(code)) event.code = code;
+  await fs.appendFile(path.join(storeRoot(), "switch-events.jsonl"), JSON.stringify(event) + "\n", { mode: 0o600 });
 }
 
 async function switchAccountLocked(accountId, options = {}) {
@@ -1890,8 +1961,9 @@ async function switchAccountLocked(accountId, options = {}) {
   if (!candidate) throw new Error("Account not found.");
   const candidateAuth = validateAuthJson(await loadAccountAuth(accountId));
   if (identityKey(candidateAuth.identity) !== identityKey(candidate.identity)) throw new Error("保存的凭证与账号不一致，请重新登录后保存。");
-  if (options.restartCodex === true) await stopCodexApp();
+  if (options.restartCodex === true) { await recordSwitchStage("stopping-desktop", accountId); await stopCodexApp(); }
   await assertCodexStopped();
+  await recordSwitchStage("desktop-stopped", accountId);
   if (options.allowed && !options.allowed()) throw new Error("登录操作已改变，已取消自动切换。");
   await ensureCodexFileCredentialStore();
   let reauthCheck = null;
@@ -1916,6 +1988,7 @@ async function switchAccountLocked(accountId, options = {}) {
     await assertCodexStopped();
     if (options.allowed && !options.allowed()) throw new Error("登录操作已改变，已取消自动切换。");
     await atomicWriteAuth(targetContent);
+    await recordSwitchStage("credential-written", accountId);
     if (identityKey((await readCurrentAuth()).identity) !== identityKey(target.identity)) throw new Error("登录凭证被其他程序更改，已停止切换。");
     const now = new Date().toISOString();
     Object.assign(target, authTokenStatus(validation.parsed));
@@ -1931,6 +2004,7 @@ async function switchAccountLocked(accountId, options = {}) {
 
   if (options.restartCodex === true) {
     await startCodexApp();
+    await recordSwitchStage("desktop-restart-submitted", accountId);
   }
 
   if (reauthCheck) {
@@ -2097,16 +2171,19 @@ async function stopCodexAppMac() {
 }
 
 async function startCodexAppMac() {
-  const launchErrors = [];
-  for (const appName of MAC_CODEX_APP_NAMES) {
-    try {
-      await runProcess("/usr/bin/open", ["-a", appName]);
-      return { ok: true, application: appName };
-    } catch (error) {
-      launchErrors.push(error.message);
+  for (const base of ["/Applications", path.join(os.homedir(), "Applications")]) {
+    for (const appName of ["Codex.app", "ChatGPT.app"]) {
+      const application = path.join(base, appName);
+      for (const binary of ["codex", "bin/codex"]) {
+        try {
+          await fs.access(path.join(application, "Contents", "Resources", binary));
+        } catch { continue; }
+        await runProcess("/usr/bin/open", ["-a", application]);
+        return { ok: true, application };
+      }
     }
   }
-  throw new Error(`Cannot find Codex App launcher. ${launchErrors.join(" ")}`.trim());
+  throw new Error("未找到支持 Codex 的官方 Mac 客户端，请将 Codex.app 或新版 ChatGPT.app 安装到应用程序目录。");
 }
 
 async function restartCodexApp() {
@@ -4417,16 +4494,16 @@ async function getAllAccountsQuotaSummary() {
 function createWindow() {
   if (mainWindow && !mainWindow.isDestroyed()) return mainWindow;
   mainWindow = new BrowserWindow({
-    width: 1040,
-    height: 720,
+    width: 1140,
+    height: 900,
     minWidth: 860,
-    minHeight: 620,
+    minHeight: 720,
     title: APP_NAME,
     icon: appIconPath(),
     backgroundColor: "#f5f5f5",
     ...(isWindows ? {
       titleBarStyle: "hidden",
-      titleBarOverlay: { color: "#f5f5f5", symbolColor: "#18181b", height: 32 },
+      titleBarOverlay: { color: "#183b32", symbolColor: "#f9fbf6", height: 32 },
     } : {}),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -4444,7 +4521,7 @@ function createWindow() {
     event.preventDefault();
     mainWindow.hide();
   });
-  mainWindow.loadFile(path.join(__dirname, "ui", "index.html"));
+  mainWindow.loadFile(path.join(__dirname, "ui", "travel.html"));
   return mainWindow;
 }
 
@@ -5116,7 +5193,20 @@ async function checkAccountQuota(accountId) {
 
 function registerIpc() {
   ipcMain.handle("account:check-quota", (_event, accountId) => checkAccountQuota(accountId));
-  ipcMain.handle("account:login-start", (_event, label) => runAccountOperation(() => getAccountLogin().start(label)));
+  ipcMain.handle("travel:browser-profiles", () => listBrowserProfiles());
+  ipcMain.handle("travel:saved-state", async () => {
+    const index = await readIndex();
+    return { storeRoot: storeRoot(), current: null, accountLogin: { state: "idle" },
+      accounts: index.accounts.map(account => normalizePublicAccount(account, index.activeAccountId, null)) };
+  });
+  ipcMain.handle("travel:state", () => currentState({ lightweight: true }));
+  ipcMain.handle("travel:export", (_event, password, accountIds) => exportTravelCredentials(password, accountIds));
+  ipcMain.handle("account:login-start", (_event, label, browser = "default") => runAccountOperation(async () => {
+    if (getAccountLogin().isBusy()) return getAccountLogin().getState();
+    if (!(await listBrowserProfiles()).some(item => item.id === browser)) throw new Error("所选浏览器配置不存在。");
+    travelLoginBrowser = browser;
+    return getAccountLogin().start(label);
+  }));
   ipcMain.handle("account:login-cancel", () => getAccountLogin().cancel());
   ipcMain.handle("account:login-open", () => getAccountLogin().reopen());
   ipcMain.handle("recovery-countdown:ready", (event) => recoveryCountdown?.ready(event.sender) ?? null);
@@ -5216,11 +5306,15 @@ if (hasSingleInstanceLock) {
     if (isWindows) {
       app.setAppUserModelId(APP_ID);
     }
-    Menu.setApplicationMenu(null);
+    Menu.setApplicationMenu(isMac ? Menu.buildFromTemplate([
+      { label: APP_NAME, submenu: [{ role: "about" }, { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit" }] },
+      { role: "editMenu" }, { role: "windowMenu" },
+    ]) : null);
     await ensureStoreDirs();
     await cleanupLoginSessions();
     await recoverStoreIfNeeded();
-    await ensureCodexFileCredentialStore();
+    // Saving/importing accounts must not alter the live Codex configuration.
+    // Upstream's ensureCodexFileCredentialStore remains in the explicit switch.
     const settings = await syncLaunchAtLoginFromSettings();
     await migratePlaintextBackups();
     await cleanupStoreArtifacts();
@@ -5228,7 +5322,15 @@ if (hasSingleInstanceLock) {
     await cleanupMismatchedQuotaSnapshots();
     registerIpc();
     installNetworkGuards();
-    createTray();
+    const travelTrayIcon = isMac ? nativeImage.createFromPath(appIconPath()).resize({ width: 18, height: 18 }) : appIconPath();
+    tray = new Tray(travelTrayIcon);
+    tray.setToolTip(APP_NAME);
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: "打开账号随行", click: () => showMainWindow() },
+      { type: "separator" },
+      { label: "退出", click: () => { isQuitting = true; app.quit(); } },
+    ]));
+    tray.on("double-click", () => showMainWindow());
     startupReady = true;
     if (pendingWindow === "widget" || (!pendingWindow && shouldStartWithWidgetOnly(settings))) {
       showWidgetWindow();
@@ -5237,10 +5339,34 @@ if (hasSingleInstanceLock) {
     }
     pendingWindow = null;
     await startAuthWatcher();
-    await startLocalLogWatcher();
-    await startSessionsWatcher();
-    await startSessionsPolling();
-    await startAutoRecovery();
+    // Manual switching only. No quota polling, automatic switching, or reset redemption.
+
+    if (process.argv.includes("--travel-view-check")) {
+      setTimeout(async () => {
+        try {
+          const view = await mainWindow.webContents.executeJavaScript("({visibleAccounts: document.querySelectorAll('#accounts .row').length, declaredAccounts: Number(document.querySelector('#count').textContent)})");
+          const index = await readIndex();
+          await fs.writeFile(path.join(storeRoot(), "ui-check.json"), JSON.stringify({ ...view, savedAccounts: index.accounts.length,
+            ok: view.visibleAccounts === index.accounts.length && view.declaredAccounts === index.accounts.length }));
+        } catch { await fs.writeFile(path.join(storeRoot(), "ui-check.json"), JSON.stringify({ok: false})); }
+      }, 3000);
+    }
+
+    if (travelSmoke) {
+      if (mainWindow.webContents.isLoading()) await new Promise((resolve, reject) => {
+        mainWindow.webContents.once("did-finish-load", resolve);
+        mainWindow.webContents.once("did-fail-load", () => reject(new Error("测试界面加载失败。")));
+      });
+      const state = await currentState();
+      const title = await mainWindow.webContents.executeJavaScript("document.querySelector('h1').textContent");
+      await fs.writeFile(path.join(storeRoot(), "startup-result.json"), JSON.stringify({
+        ok: title === "账号随行", accounts: state.accounts.length,
+        hasCurrentCredential: !!state.current?.email,
+        independentCodexHome: codexDir() === path.resolve(process.env.CODEX_HOME),
+      }));
+      isQuitting = true;
+      app.quit();
+    }
 
     app.on("activate", () => {
       showMainWindow();

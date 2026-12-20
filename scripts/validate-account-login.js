@@ -84,7 +84,7 @@ async function storage(root) {
   const sandbox = vm.createContext({ require: (name) => name === "electron" ? {
     app: { requestSingleInstanceLock: () => false, quit() {}, on() {}, getPath: () => root },
   } : name === "node:child_process" ? { spawn() { throw new Error("unexpected process"); } } : realRequire(name),
-    __dirname: path.dirname(filename), process: { ...process, env: { ...process.env, CODEX_HOME: home } },
+    __dirname: path.dirname(filename), process: { ...process, env: { ...process.env, CODEX_HOME: home, CODEX_TRAVEL_STORE_ROOT: path.join(root, "store") } },
     Buffer, console, setTimeout, clearTimeout, setInterval, clearInterval });
   vm.runInContext(await fs.readFile(filename, "utf8"), sandbox);
   sandbox.protectText = async (value) => `VAULT:${Buffer.from(value).toString("base64")}`;

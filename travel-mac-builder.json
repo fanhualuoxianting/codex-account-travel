@@ -1,0 +1,32 @@
+{
+  "appId": "local.codex.account.travel",
+  "productName": "Codex Account Travel",
+  "directories": {
+    "output": "travel-mac-release-0.2.4"
+  },
+  "files": [
+    "src/**/*",
+    "package.json",
+    "LICENSE",
+    "NOTICE-TRAVEL.txt",
+    "使用说明-Mac.txt"
+  ],
+  "asar": true,
+  "mac": {
+    "target": [
+      {
+        "target": "zip",
+        "arch": [
+          "arm64",
+          "x64"
+        ]
+      }
+    ],
+    "identity": null,
+    "hardenedRuntime": false,
+    "icon": "src/ui/assets/codex-color.png",
+    "artifactName": "CodexAccountTravel-${version}-mac-${arch}.zip",
+    "category": "public.app-category.utilities"
+  },
+  "fileAssociations": []
+}

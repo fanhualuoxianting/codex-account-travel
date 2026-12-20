@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+<title>账号随行</title><link rel="stylesheet" href="travel.css"></head>
+<body><header><span class="mark">⇄</span><div><h1>账号随行</h1><p>常用账号，一次保存。换台电脑，带走登录。</p></div><span class="local">本地凭据库</span></header>
+<main><section class="bar"><div><span class="caption">本机 Codex 凭据账号（桌面身份需单独核对）</span><strong id="current">正在读取…</strong></div><button id="refresh" class="quiet">刷新</button></section>
+<div class="layout"><section class="accounts"><div class="section-head"><h2>我的账号 <span id="count">0</span></h2><label class="check"><input type="checkbox" id="show-email">显示邮箱</label></div>
+<input id="search" placeholder="搜索账号名称或邮箱" aria-label="搜索账号">
+<div id="accounts"></div><div id="empty" class="empty"><b>把常用账号留在这里</b><p>保存当前 Codex 登录，或在已登录的浏览器里授权其他账号。</p></div>
+<div class="selection"><button id="select-all" class="quiet">全选</button><span id="selected-count">已选 0 个</span><button id="export-selected" class="primary">导出所选账号</button></div></section>
+<aside><section class="card"><span class="step">01 · 在这台电脑收集账号</span><h2>保存与添加</h2><label>账号备注<input id="label" maxlength="200" placeholder="如：主账号、备用 Plus"></label><button id="save-current">保存当前 Codex 登录</button>
+<label>使用已登录的浏览器配置<select id="browser"><option value="default">默认浏览器</option></select></label><button id="login">浏览器授权并添加</button><p class="hint">复用浏览器的现有登录状态。首次添加仍可能要求官方验证；密码只在官方页面输入。</p><p id="login-status" class="hint"></p><div class="inline"><button id="reopen" class="quiet" hidden>重新打开授权页</button><button id="cancel-login" class="quiet" hidden>取消授权</button></div></section>
+<section class="card"><span class="step">02 · 到另一台电脑继续用</span><h2>导入迁移包</h2><p>在原电脑选中账号并导出，将加密文件带到这里。导入后选择账号切换。</p><button id="import">选择加密迁移包</button><p class="hint">支持 .codexbag 和开源版 .codexauth。导入仅保存账号，切换才更新当前客户端。</p></section></aside></div>
+<div id="status" role="status" aria-live="polite">准备就绪。切换会重启官方客户端，请先保存正在进行的工作。</div>
+<footer><span>基于 CodexAuth Switch · MIT</span><span id="app-version">版本读取中</span><button id="data-dir" class="quiet">打开本机数据目录</button><span>有效会话可复用；失效会话需重新授权。</span></footer></main>
+<dialog id="password-dialog"><form id="password-form"><h2 id="password-title">迁移密码</h2><p id="password-detail"></p><label>迁移密码<input id="password" type="password" minlength="8" maxlength="1024" autocomplete="new-password" required></label><label id="confirm-label">再次输入<input id="password-confirm" type="password" autocomplete="new-password"></label><p id="password-error" class="error"></p><div class="dialog-actions"><button type="button" id="password-cancel">取消</button><button type="submit" class="primary">继续</button></div></form></dialog>
+<dialog id="rename-dialog"><form id="rename-form"><h2>修改账号备注</h2><label>备注<input id="rename-value" maxlength="200" required></label><div class="dialog-actions"><button type="button" id="rename-cancel">取消</button><button type="submit" class="primary">保存</button></div></form></dialog>
+<dialog id="switch-dialog"><form id="switch-form"><h2>确认切换账号</h2><p id="switch-detail"></p><p>这会关闭并重新打开官方客户端，请先保存正在进行的工作。</p><div class="dialog-actions"><button type="button" id="switch-cancel">取消</button><button type="submit" class="primary">保存好了，切换</button></div></form></dialog>
+<script src="travel.js"></script></body></html>

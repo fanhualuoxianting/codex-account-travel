@@ -23,3 +23,13 @@ auth.json.*
 config.toml.codexauth-backup-*
 *.sqlite
 *.sqlite-*
+*.codexbag
+
+# Local account-travel packaging and QA output
+travel-release/
+travel-release-*/
+travel-mac-runtime/
+travel-mac-stage/
+travel-qa/
+scripts/old-entry-v0.2.4.exe
+build/local-entitlements.plist
